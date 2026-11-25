@@ -1,0 +1,8 @@
+fn main() {
+    x := 10
+    p := &x
+    if p == x {        // err: mismatch between *int and int
+        printf("err")
+    }
+    z := p + x         // err: mismatch between *int and int
+}

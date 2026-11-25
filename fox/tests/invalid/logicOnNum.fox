@@ -1,0 +1,7 @@
+fn main() {
+    x := 10
+    if x && 5 {        // err: operator '&&' requires bool operands, got int
+        printf("err")
+    }
+}
+

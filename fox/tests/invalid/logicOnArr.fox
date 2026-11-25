@@ -1,0 +1,7 @@
+fn main() {
+    arr1 := [2]int{1, 2}
+    arr2 := [2]int{1, 2}
+    if arr1 == arr2 {  // err: cannot compare arrays directly with '=='
+        printf("err")
+    }
+}

@@ -2,6 +2,7 @@ package symbols
 
 import (
 	"fmt"
+	"strings"
 )
 
 type Type struct {
@@ -10,6 +11,18 @@ type Type struct {
 	Size     int
 	IsArray  bool
 	Fields   []StructField
+}
+
+func (t *Type) String() string {
+	if t == nil {
+		return "nil"
+	}
+	prefix := ""
+	if t.IsArray {
+		prefix += fmt.Sprintf("[%d]", t.Size)
+	}
+	prefix += strings.Repeat("*", t.PtrDepth)
+	return prefix + t.Name
 }
 
 type ReturnField struct {

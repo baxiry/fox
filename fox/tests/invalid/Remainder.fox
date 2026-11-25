@@ -1,0 +1,4 @@
+fn main() {
+    f := 3.5 % 2.0     // err: operator '%' requires integer operands, got float
+    b := true % false  // err: operator '%' requires integer operands, got bool
+}

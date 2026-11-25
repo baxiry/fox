@@ -1,0 +1,7 @@
+fn main(){
+    x := 10
+    p := &x
+    if p || true {     // err: mismatch between *int and bool
+        printf("err")
+    }
+}

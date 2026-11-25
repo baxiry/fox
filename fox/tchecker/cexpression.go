@@ -174,29 +174,94 @@ func (tc *TypeChecker) checkExpr(expr aster.Expres) {
 }
 
 func (tc *TypeChecker) checkBinaryExpr(expr *aster.BinaryExpr) *symbols.Type {
-	// 1. Get types of both sides (now as pointers)
+	invalid := &symbols.Type{Name: aster.INVALID.String(), IsArray: false}
+
+	// 1. Get types of both sides
 	leftType := tc.inferType(expr.Left)
 	rightType := tc.inferType(expr.Right)
 
-	// 2. Safety check for nil or invalid types
-	if leftType == nil || rightType == nil {
-		return &symbols.Type{Name: aster.INVALID.String(), IsArray: false}
+	// 2. Safety check for nil or already-invalid types
+	if leftType == nil || rightType == nil ||
+		leftType.Name == aster.INVALID.String() || rightType.Name == aster.INVALID.String() {
+		return invalid
 	}
 
-	// 3. Strict check: Compare Name and IsArray for precision
-	if leftType.Name != rightType.Name || leftType.IsArray != rightType.IsArray {
-		tc.appendErrorf("type error: mismatch between %s and %s", expr.Line, leftType.Name, rightType.Name)
-		return &symbols.Type{Name: aster.INVALID.String(), IsArray: false}
+	// 3. Strict check: Compare Name, IsArray, and PtrDepth (allowing pointer == nil)
+	isNilCheck := (expr.Op == "==" || expr.Op == "!=") &&
+		((leftType.PtrDepth > 0 && rightType.Name == "nil") ||
+			(rightType.PtrDepth > 0 && leftType.Name == "nil"))
+
+	if !isNilCheck {
+		if leftType.Name != rightType.Name ||
+			leftType.IsArray != rightType.IsArray ||
+			leftType.PtrDepth != rightType.PtrDepth {
+			tc.appendErrorf("type error: mismatch between %s and %s", expr.Line, leftType, rightType.String())
+			return invalid
+		}
 	}
 
-	// 4. Determine result type based on the operator
+	// 4. Determine result type and validate allowed operand types per operator
 	switch expr.Op {
-	case "==", "!=", "<", ">", "<=", ">=", "&&", "||":
-		// Logical/Comparison ops always return a bool Type object
+	case "&&", "||":
+		if leftType.Name != "bool" || leftType.PtrDepth > 0 || leftType.IsArray {
+			tc.appendErrorf(
+				"type error: operator '%s' requires bool operands, got %s", expr.Line, expr.Op, leftType.String())
+			return invalid
+		}
 		return &symbols.Type{Name: "bool", IsArray: false}
 
-	default:
-		// Arithmetic ops return the same Type object (pointer)
+	case "==", "!=":
+		if leftType.IsArray {
+			tc.appendErrorf("type error: cannot compare arrays directly with '%s'", expr.Line, expr.Op)
+			return invalid
+		}
+		return &symbols.Type{Name: "bool", IsArray: false}
+
+	case "<", ">", "<=", ">=":
+		if !isNumericType(leftType) {
+			tc.appendErrorf(
+				"type error: operator '%s' requires numeric operands, got %s", expr.Line, expr.Op, leftType.String())
+			return invalid
+		}
+		return &symbols.Type{Name: "bool", IsArray: false}
+
+	case "%":
+		if !isIntegerType(leftType) {
+			tc.appendErrorf(
+				"type error: operator '%%' requires integer operands, got %s", expr.Line, leftType.String())
+			return invalid
+		}
 		return leftType
+
+	case "+", "-", "*", "/":
+		if !isNumericType(leftType) {
+			tc.appendErrorf(
+				"type error: operator '%s' requires numeric operands, got %s", expr.Line, expr.Op, leftType.String())
+			return invalid
+		}
+		return leftType
+
+	default:
+		tc.appendErrorf(
+			"type error: unknown binary operator '%s'", expr.Line, expr.Op)
+		return invalid
 	}
+}
+
+func isIntegerType(t *symbols.Type) bool {
+	if t.PtrDepth > 0 || t.IsArray {
+		return false
+	}
+	switch t.Name {
+	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64":
+		return true
+	}
+	return false
+}
+
+func isNumericType(t *symbols.Type) bool {
+	if isIntegerType(t) {
+		return true
+	}
+	return t.PtrDepth == 0 && !t.IsArray && (t.Name == "float" || t.Name == "float32" || t.Name == "float64")
 }

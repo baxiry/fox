@@ -8,6 +8,12 @@ import (
 	"strings"
 )
 
+var (
+	IntType    = &symbols.Type{Name: "int"}
+	StringType = &symbols.Type{Name: "string"}
+	BoolType   = &symbols.Type{Name: "bool"}
+)
+
 // Update built-in functions to use aster.Type
 var builtInFunctions = map[string]*symbols.Type{
 	"printf": {Name: "void", IsArray: false},
@@ -69,13 +75,9 @@ func (tc *TypeChecker) injectBuiltIns() {
 	})
 }
 
-// tchecker.go
-var (
-	IntType    = &symbols.Type{Name: "int"}
-	StringType = &symbols.Type{Name: "string"}
-	BoolType   = &symbols.Type{Name: "bool"}
-)
-
+// inferType traverses an AST expression node, validates its semantic rules,
+// and resolves its resulting static type (including pointer depth and array flags).
+// Returns an INVALID type on error to prevent cascading false diagnostics.
 func (tc *TypeChecker) inferType(expr aster.Expres) *symbols.Type {
 	if expr == nil {
 		return nil
@@ -163,30 +165,7 @@ func (tc *TypeChecker) inferType(expr aster.Expres) *symbols.Type {
 		return tc.checkFieldAccess(e)
 
 	case *aster.BinaryExpr:
-		leftType := tc.inferType(e.Left)
-		rightType := tc.inferType(e.Right)
-
-		if leftType == nil || rightType == nil {
-			return &symbols.Type{Name: aster.INVALID.String(), PtrDepth: 0, IsArray: false}
-		}
-
-		if leftType.Name == aster.INVALID.String() || rightType.Name == aster.INVALID.String() {
-			return &symbols.Type{Name: aster.INVALID.String(), PtrDepth: 0, IsArray: false}
-		}
-
-		switch e.Op {
-		case "==", "!=", "<", ">", "<=", ">=":
-			return &symbols.Type{Name: "bool", PtrDepth: 0, IsArray: false}
-		case "&&", "||":
-			return &symbols.Type{Name: "bool", PtrDepth: 0, IsArray: false}
-		}
-
-		if leftType.Name == rightType.Name && leftType.IsArray == rightType.IsArray {
-			return leftType
-		}
-
-		tc.appendErrorf("type mismatch: %s and %s", e.Line, leftType.Name, rightType.Name)
-		return &symbols.Type{Name: aster.INVALID.String(), PtrDepth: 0, IsArray: false}
+		return tc.checkBinaryExpr(e)
 
 	case *aster.UnaryExpr:
 		// Fix: Route directly to your robust checkUnaryExpr function

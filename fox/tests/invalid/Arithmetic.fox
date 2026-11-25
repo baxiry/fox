@@ -1,0 +1,11 @@
+struct Point {
+    x int
+    y int
+}
+
+fn main() {
+    sum := true + false          // err: operator '+' requires numeric operands, got bool
+    p1 := Point{x: 1, y: 2}
+    p2 := Point{x: 3, y: 4}
+    p3 := p1 + p2                // err: operator '+' requires numeric operands, got Point
+}
