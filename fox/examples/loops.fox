@@ -3,18 +3,25 @@ struct Data {
     y int
 }
 
-fn Loops(x X, y Y, z *Z) Data, int  {
+struct X {
+   a Xdata
+}
+
+struct Y {}
+struct Z {}
+
+fn Loops(x X, y Xdata, z *Z) Data, int  {
     var data Data
 
     for i:=20; i<10; i = i-1 {
        data.x = i
     }
 
-    for i:=0; i<10; i = i+1 {
-       data.x = i
+    for i:=0; i<20; i = i+1 {
+        printf("%d", i)
     }
 
-    i:=0
+    i:= 0 
     for ; i<10; i = i+1 {
        data.x = i
     }
@@ -43,6 +50,7 @@ fn Loops(x X, y Y, z *Z) Data, int  {
        if data.x > 100 {
             break
        }
+       i++
     }
 
     ok := true
@@ -51,10 +59,25 @@ fn Loops(x X, y Y, z *Z) Data, int  {
        if !ok {
            break
        }
+       ok = false
     }
     
-    for {}
+    for {
+        i++
+        if i == 200 {
+            printf("i retch %d\n", i)
+            break
+        }
+    }
 
     return data, 30 
+}
+
+fn main() {
+    var x X
+    var y Y
+    var z Z
+
+    Loops(x, y, &z)
 }
 

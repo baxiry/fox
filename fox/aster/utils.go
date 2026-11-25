@@ -248,7 +248,7 @@ func isExprStart(tok Token) bool {
 }
 
 // isValidDefineTarget checks if the expression is a valid identifier for ':='
-func (p *Parser) isValidDefineTarget(expr Expression) bool {
+func (p *Parser) isValidDefineTarget(expr Expres) bool {
 	switch expr.(type) {
 	case *IdentExpr:
 		// Only plain identifiers (like 'x' or '_') are allowed for definition

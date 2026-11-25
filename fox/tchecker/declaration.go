@@ -84,6 +84,12 @@ func (tc *TypeChecker) checkGlobalVarsAndStructs(ast *aster.AST) {
 
 			for _, f := range d.Fields {
 				if f.Name != "" {
+					cleanTypeName := strings.TrimPrefix(f.Type.Name, "*")
+					if !tc.isValidType(cleanTypeName) {
+						tc.appendErrorf("undefined type '%s' for field '%s' in struct '%s'",
+							d.Line, cleanTypeName, f.Name, d.Name)
+						continue
+					}
 					sym.Fields = append(sym.Fields, symbols.StructField{
 						Name: f.Name,
 						Type: &symbols.Type{
@@ -129,13 +135,12 @@ func (tc *TypeChecker) checkGlobalVarsAndStructs(ast *aster.AST) {
 	}
 }
 
-func (tc *TypeChecker) checkMultiAssignment(left []aster.Expression, right []aster.Expression, isDefine bool, line int) {
+func (tc *TypeChecker) checkMultiAssignment(left []aster.Expres, right []aster.Expres, isDefine bool, line int) {
 
 	var expandedRightTypes []*symbols.Type
 	for _, expr := range right {
 
-		// استخدام inferReturnTypes لفك القيم المرجعة إذا كانت الدالة ترجع أكثر من قيمة
-
+		// Use inferReturnTypes to unpack returned values if the function returns more than one value
 		retTypes := tc.inferReturnTypes(expr)
 		expandedRightTypes = append(expandedRightTypes, retTypes...)
 	}
@@ -179,7 +184,14 @@ func (tc *TypeChecker) checkVarDeclar(decl *aster.VarDeclar) {
 
 	// 1. Determine the type (Explicit or Inferred)
 	if decl.Type != nil {
+		cleanTypeName := strings.TrimPrefix(decl.Type.Name, "*")
+		if !tc.isValidType(cleanTypeName) {
+			tc.appendErrorf("undefined type '%s' for variable '%s'", decl.Line, cleanTypeName, decl.Name)
+			return
+		}
+
 		finalType = decl.Type
+
 	} else if decl.Value != nil {
 		finalType = tc.inferType(decl.Value)
 	}
@@ -210,16 +222,22 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 		return
 	}
 
-	// 1. إنشاء scope الدالة الداخلي
+	// 1. Create the internal function scope
 	funcScope := symbols.NewSymbolTable(tc.CurrentTable)
 	funcScope.ScopeID = tc.CurrentTable.GenerateChildID()
 
 	previousTable := tc.CurrentTable
 	tc.CurrentTable = funcScope
 
-	// 2. تسجيل المعاملات (Parameters) داخل الدالة
+	// 2. Record parameters of function
 	for _, param := range fn.Params {
 		cleanTypeName := strings.TrimPrefix(param.Type.Name, "*")
+		if !tc.isValidType(cleanTypeName) {
+			tc.appendErrorf("undefined type '%s' for parameter '%s'", param.Line, cleanTypeName, param.Name)
+			continue
+		}
+		cleanTypeName = strings.TrimPrefix(param.Type.Name, "*")
+
 		ptrDepth := param.Type.PtrDepth
 		if strings.HasPrefix(param.Type.Name, "*") && ptrDepth == 0 {
 			ptrDepth = 1
@@ -238,9 +256,14 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 		tc.CurrentTable.Define(param.Name, paramSym)
 	}
 
-	// 3. حقن المخرجات المسمّاة كمتغيرات محلية داخل الدالة
+	// 3. Injecting the returns as local variables within the function
 	if fn.Return != nil && len(fn.Return.Fields) > 0 {
 		for _, retField := range fn.Return.Fields {
+			cleanTypeName := strings.TrimPrefix(retField.Type.Name, "*")
+			if !tc.isValidType(cleanTypeName) {
+				tc.appendErrorf("undefined return type '%s'", fn.Line, cleanTypeName)
+				continue
+			}
 			if retField.Name != "" {
 				cleanTypeName := strings.TrimPrefix(retField.Type.Name, "*")
 				ptrDepth := retField.Type.PtrDepth
@@ -262,7 +285,6 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 			}
 		}
 
-		// 4. تحديد نوع الدالة بالنسبة للخارج (المستدعي)
 		if len(fn.Return.Fields) == 1 && !fn.Return.HasError {
 			sym.Type = &symbols.Type{
 				Name:     strings.TrimPrefix(fn.Return.Fields[0].Type.Name, "*"),
@@ -270,7 +292,8 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 				IsArray:  fn.Return.Fields[0].Type.IsArray,
 			}
 		} else {
-			// حالة المخرجات المتعددة: توليد Struct Symbol مطابق تماماً لبنية symbols.Symbol لديكم
+
+			// 4. Determine the type of function relative to the outside (caller)
 			envelopeName := "_res_" + fn.FuncName
 
 			envelopeSym := &symbols.Symbol{
@@ -285,7 +308,7 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 				Fields: make([]symbols.StructField, 0, len(fn.Return.Fields)),
 			}
 
-			// تعبئة حقول الـ Struct مستخدمين symbols.StructField
+			// Fill in the Struct fields using symbols.StructField
 			for _, retField := range fn.Return.Fields {
 				cleanTypeName := strings.TrimPrefix(retField.Type.Name, "*")
 				ptrDepth := retField.Type.PtrDepth
@@ -303,7 +326,7 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 				})
 			}
 
-			// إضافة حقل الخطأ عند وجود HasError
+			// Add error field when HasError exists
 			if fn.Return.HasError {
 				envelopeSym.Fields = append(envelopeSym.Fields, symbols.StructField{
 					Name: "err",
@@ -315,32 +338,30 @@ func (tc *TypeChecker) checkFuncDecl(fn *aster.Func) {
 				})
 			}
 
-			// تسجيل الـ Struct Symbol في جدول الرموز العام
+			// Adding the Struct Symbol to the global symbol table
 			tc.GlobalTable.Define(envelopeName, envelopeSym)
-
-			// تعيين نوع إرجاع الدالة ليكون اسم هذا الـ Envelope Struct
+			// Set the function's return type to be the name of this Envelope Struct
 			sym.Type = &symbols.Type{
 				Name:     envelopeName,
 				PtrDepth: 0,
 				IsArray:  false,
 			}
 		}
-
 		tc.CurrentRetTypes = fn.Return
 	} else {
 		sym.Type = &symbols.Type{Name: "void", PtrDepth: 0, IsArray: false}
 		tc.CurrentRetTypes = nil
 	}
-
 	tc.CurrFn = sym
 
-	// 5. فحص جسم الدالة
+	// 5. Examine the function body
 	if fn.Body != nil {
 		tc.checkBlock(fn.Body)
 	}
 
 	tc.CurrentTable = previousTable
 	tc.CurrFn = nil
+	tc.CurrentRetTypes = nil
 }
 
 func (tc *TypeChecker) checkBlock(block *aster.FrameBlock) {
@@ -375,7 +396,8 @@ func (tc *TypeChecker) checkDeclar(decl *aster.Declar) {
 
 	// 3. Ensure targets count matches returned values count
 	if len(decl.Targets) != len(returnTypes) {
-		tc.appendErrorf("assignment mismatch: %d variables but right side provides %d values", decl.Line, len(decl.Targets), len(returnTypes))
+		tc.appendErrorf("assignment mismatch: %d variables but right side provides %d values",
+			decl.Line, len(decl.Targets), len(returnTypes))
 		return
 	}
 
@@ -395,13 +417,21 @@ func (tc *TypeChecker) checkDeclar(decl *aster.Declar) {
 			continue
 		}
 
-		// Ensure we don't declare a variable with 'void'
-		if targetType.Name == "void" {
-			tc.appendErrorf("cannot assign void value to variable %s", decl.Line, varName)
-			ident.Type = &symbols.Type{Name: "INVALID"}
+		// Ensure we don't declare a variable with 'void' or 'INVALID'
+		if targetType == nil || targetType.Name == "void" || targetType.Name == aster.INVALID.String() {
+			if targetType != nil && targetType.Name == "void" {
+				tc.appendErrorf("cannot assign void value to variable %s", decl.Line, varName)
+			}
+			ident.Type = &symbols.Type{Name: aster.INVALID.String()}
 			continue
 		}
 
+		cleanTypeName := strings.TrimPrefix(targetType.Name, "*")
+		if !tc.isValidType(cleanTypeName) {
+			tc.appendErrorf("undefined type '%s' for variable '%s'", decl.Line, cleanTypeName, varName)
+			ident.Type = &symbols.Type{Name: aster.INVALID.String()}
+			continue
+		}
 		// Assign type to identifier AST node
 		ident.Type = targetType
 

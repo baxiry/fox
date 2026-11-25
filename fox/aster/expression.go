@@ -4,7 +4,7 @@ import "fox/symbols"
 
 type UnaryExpr struct {
 	Op   string // like "*", "&"
-	Expr Expression
+	Expr Expres
 	Line int
 }
 
@@ -93,8 +93,8 @@ func (*IdentExpr) isExpr() {}
 // BinaryExpr
 type BinaryExpr struct {
 	Op    string
-	Left  Expression
-	Right Expression
+	Left  Expres
+	Right Expres
 	Line  int
 }
 
@@ -103,10 +103,10 @@ func (e *BinaryExpr) GetLine() int {
 	return e.Line
 }
 
-// Callee Expression
+// Callee Expres
 type CallExpr struct {
-	Callee      Expression
-	Args        []Expression
+	Callee      Expres
+	Args        []Expres
 	Line        int
 	UnwrapPanic bool
 }
@@ -131,14 +131,14 @@ func (e *StructLiteral) GetLine() int {
 // Field Init
 type FieldInit struct {
 	Name  string
-	Value Expression
+	Value Expres
 	Line  int
 }
 
 func (p *Parser) parseCall(name string) *CallExpr {
 	p.expectType(OPN_PAREN)
 
-	args := []Expression{}
+	args := []Expres{}
 
 	for p.currentToken().Type != CLS_PAREN {
 		if p.tokens[p.pos].Type == COMMA {
@@ -193,7 +193,7 @@ func (p *Parser) parseExprOrAssign() Statement {
 
 			return &Declar{
 
-				Targets: []Expression{expr},
+				Targets: []Expres{expr},
 				Op:      tok.Lexeme,
 				Value:   value, // Now a single expression
 				Line:    tok.Line,
@@ -202,14 +202,14 @@ func (p *Parser) parseExprOrAssign() Statement {
 
 		// 5. Handle Normal Assignment (=)
 		return &Assign{
-			Targets: []Expression{expr},
+			Targets: []Expres{expr},
 			Op:      tok.Lexeme,
 			Value:   value, // Now a single expression
 			Line:    tok.Line,
 		}
 	}
 
-	// 6. If no operator, it's an Expression Statement (e.g., function call)
+	// 6. If no operator, it's an Expres Statement (e.g., function call)
 	return &ExprStmt{
 		Expr: expr,
 		Line: tok.Line,

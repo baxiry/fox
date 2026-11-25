@@ -28,6 +28,7 @@ type ReturnSig struct {
 type Param struct {
 	Name string
 	Type *Type
+	Line int
 }
 
 // StructField mirrors the verified field specs inside a struct type

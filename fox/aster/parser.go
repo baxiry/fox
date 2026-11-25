@@ -69,7 +69,7 @@ func (p *Parser) synchronize() {
 	}
 }
 
-func (p *Parser) parseUnary() Expression {
+func (p *Parser) parseUnary() Expres {
 
 	if p.pos < len(p.tokens) {
 
@@ -85,7 +85,8 @@ func (p *Parser) parseUnary() Expression {
 	return p.parsePostfix()
 }
 
-func (p *Parser) parsePostfix() Expression {
+func (p *Parser) parsePostfix() Expres {
+
 	p.skip()
 
 	// البدء دائماً بالتعابير الأولية Primary
@@ -157,7 +158,7 @@ func (p *Parser) parsePostfix() Expression {
 	return expr
 }
 
-func (p *Parser) parseBinary(minPrec int) Expression {
+func (p *Parser) parseBinary(minPrec int) Expres {
 
 	left := p.parseUnary()
 
@@ -196,11 +197,9 @@ func precedence(t TokenType) (int, bool) {
 	case LT, GT, LTE, GTE:
 		return 4, true
 	case PLUS, MINUS:
-		return 4, true
-	case STAR, SLASH:
 		return 5, true
-	// AMP not correct here!.
-
+	case STAR, SLASH, MOD:
+		return 6, true
 	default:
 		return 0, false
 	}
@@ -213,8 +212,10 @@ func isUnaryStart(tok Token) bool {
 		tok.Type == MINUS
 }
 
-func (p *Parser) parseComparison() Expression {
+func (p *Parser) parseComparison() Expres {
 	// Start with higher precedence (addition/subtraction)
+
+	line := p.currentToken().Line
 	expr := p.parseAdd()
 
 	// Check for comparison operators: >, <, >=, <=
@@ -230,14 +231,14 @@ func (p *Parser) parseComparison() Expression {
 			Left:  expr,
 			Op:    tok.Lexeme,
 			Right: right,
-			Line:  tok.Line,
+			Line:  line,
 		}
 	}
 
 	return expr
 }
 
-func (p *Parser) parsePrimary() Expression {
+func (p *Parser) parsePrimary() Expres {
 
 	tok := p.currentToken()
 
@@ -347,12 +348,15 @@ func (p *Parser) parseType() symbols.Type {
 	}
 }
 
-// parse * and /
-func (p *Parser) parseMul() Expression {
+// parse *, / and %
+func (p *Parser) parseMul() Expres {
 	left := p.parseUnary()
 
-	tok := p.currentToken()
-	for tok.Type == STAR || tok.Type == SLASH {
+	for {
+		tok := p.currentToken()
+		if tok.Type != STAR && tok.Type != SLASH && tok.Type != MOD {
+			break
+		}
 		op := tok
 		p.pos++
 		right := p.parseUnary()
@@ -360,14 +364,14 @@ func (p *Parser) parseMul() Expression {
 			Left:  left,
 			Op:    op.Lexeme,
 			Right: right,
-			Line:  tok.Line,
+			Line:  op.Line,
 		}
 	}
 	return left
 }
 
 // Bitwise AND &
-func (p *Parser) parseBitwiseAnd() Expression {
+func (p *Parser) parseBitwiseAnd() Expres {
 	left := p.parseAdd()
 
 	tok := p.currentToken()
@@ -389,7 +393,7 @@ func (p *Parser) parseBitwiseAnd() Expression {
 
 // Equality == & !=
 
-func (p *Parser) parseEquality() Expression {
+func (p *Parser) parseEquality() Expres {
 	// Call the new comparison level instead of parseAdd
 	expr := p.parseComparison()
 
@@ -413,7 +417,7 @@ func (p *Parser) parseEquality() Expression {
 /// TODO   parseTerm
 
 // parse + and -
-func (p *Parser) parseAdd() Expression {
+func (p *Parser) parseAdd() Expres {
 	left := p.parseMul()
 	tok := p.currentToken()
 	for tok.Lexeme == "+" || tok.Lexeme == "-" {
@@ -430,7 +434,7 @@ func (p *Parser) parseAdd() Expression {
 }
 
 // top-level expression
-func (p *Parser) parseExpr() Expression {
+func (p *Parser) parseExpr() Expres {
 
 	return p.parseBinary(0)
 }
@@ -485,11 +489,19 @@ func (p *Parser) parseBlock() *FrameBlock {
 	frameBlock := &FrameBlock{Stmts: []Statement{}}
 
 	p.skip()
-	for p.pos < len(p.tokens) && p.tokens[p.pos].Type != CLS_BRACE {
+	for p.pos < len(p.tokens) && p.tokens[p.pos].Type != CLS_BRACE && p.tokens[p.pos].Type != EOF {
 
 		p.skip()
+		if p.tokens[p.pos].Type == CLS_BRACE || p.tokens[p.pos].Type == EOF {
+			break
+		}
 
+		startPos := p.pos
 		frameBlock.Stmts = append(frameBlock.Stmts, p.parseStatement())
+
+		if p.pos == startPos {
+			p.pos++
+		}
 
 		p.skip()
 	}
@@ -533,7 +545,6 @@ func (p *Parser) parseImport() []string {
 
 func (p *Parser) parseStruct() *Struct {
 	line := p.currentToken().Line
-
 	p.expectType(STRUCT)
 
 	name := p.expectIdent()
@@ -600,7 +611,7 @@ func (p *Parser) parseVarDecl() *VarDeclar {
 	name := p.expectIdent()
 
 	var typeNode *symbols.Type = nil
-	var value Expression = nil
+	var value Expres = nil
 
 	// 2. Updated Check: Type can start with IDENT or OPN_BRACK
 	curr := p.currentToken().Type
@@ -625,13 +636,13 @@ func (p *Parser) parseVarDecl() *VarDeclar {
 	}
 }
 
-func (p *Parser) parseStructLiteral(typeName string) Expression {
+func (p *Parser) parseStructLiteral(typeName string) Expres {
+	line := p.currentToken().Line
 	p.expectType(OPN_BRACE) // Consumes '{'
 	fields := []FieldInit{}
 
 	for p.pos < len(p.tokens) && p.tokens[p.pos].Type != CLS_BRACE {
-		var value Expression
-		line := p.currentToken().Line
+		var value Expres
 
 		// Check for named field (e.g., name: "adam")
 		// Peek to see if current is IDENT and next is COLON
@@ -675,7 +686,7 @@ func (p *Parser) parseStructLiteral(typeName string) Expression {
 	return &StructLiteral{
 		Type:   &symbols.Type{Name: typeName},
 		Fields: fields,
-		Line:   p.currentToken().Line,
+		Line:   line,
 	}
 }
 

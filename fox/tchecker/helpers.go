@@ -19,6 +19,22 @@ func (tc *TypeChecker) cloneType(t *symbols.Type) *symbols.Type {
 	}
 }
 
+// isValidType checks whether a type name is a built-in primitive or a defined type in GlobalTable
+func (tc *TypeChecker) isValidType(typeName string) bool {
+	switch typeName {
+	case "int", "int8", "int16", "int32", "int64",
+		"uint", "uint8", "uint16", "uint32", "uint64",
+		"float", "float32", "float64",
+		"bool", "string", "byte", "void", "error":
+		return true
+	}
+
+	if sym, exists := tc.GlobalTable.Resolve(typeName); exists {
+		return sym.Kind == "struct" || sym.Kind == "type" || sym.Kind == "enum"
+	}
+	return false
+}
+
 // Helper to build primitive types consistently without repetition
 func newType(name string, ptrDepth int, isArray bool) *symbols.Type {
 	return &symbols.Type{Name: name, PtrDepth: ptrDepth, IsArray: isArray}
@@ -31,7 +47,9 @@ func mapParamsToSymbols(asterParams []aster.Param) []symbols.Param {
 		result[i] = symbols.Param{
 			Name: param.Name,
 			Type: (*symbols.Type)(param.Type),
+			Line: param.Line,
 		}
+
 	}
 	return result
 }

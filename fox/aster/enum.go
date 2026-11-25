@@ -6,23 +6,23 @@ import (
 
 // EnumField represents a named field inside a specific enum variant, like: id int
 type EnumField struct {
-	Name string        
-	Type *symbols.Type 
-	Line int           
+	Name string
+	Type *symbols.Type
+	Line int
 }
 
 // EnumVariant represents a single structured case within the enum, like: Active{id int}
 type EnumVariant struct {
-	Name   string      
-	Fields []EnumField 
-	Line   int         
+	Name   string
+	Fields []EnumField
+	Line   int
 }
 
 // EnumDecl represents the top-level enum block declaration statement
 type EnumDecl struct {
-	Name     string        
-	Variants []EnumVariant 
-	Line     int           
+	Name     string
+	Variants []EnumVariant
+	Line     int
 }
 
 // implements the Decl interface
@@ -30,17 +30,17 @@ func (e *EnumDecl) GetLine() int { return e.Line }
 func (e *EnumDecl) isDecl()      {}
 
 type CaseBlock struct {
-	Conditions []Expression
+	Conditions []Expres
 	Body       *FrameBlock
 	Line       int
 }
 
 // SwitchStmt represents the complete context-aware switch statement block
 type SwitchStmt struct {
-	Object Expression  
-	Cases  []CaseBlock 
-	Else   *FrameBlock 
-	Line   int         
+	Object Expres
+	Cases  []CaseBlock
+	Else   *FrameBlock
+	Line   int
 }
 
 // implements the Statement interface so it can reside inside function bodies
@@ -49,15 +49,15 @@ func (s *SwitchStmt) isStmt()      {}
 
 // MatchStmt represents the context-aware structural type pattern matching block
 type MatchStmt struct {
-	Object Expression  
-	Cases  []CaseBlock 
-	Else   *FrameBlock 
-	Line   int         
+	Object Expres
+	Cases  []CaseBlock
+	Else   *FrameBlock
+	Line   int
 }
 
 // stmtNode implements the Statement interface uniquely for pattern matching
-func (m *MatchStmt) isStmt() {}
-func (m *MatchStmt) GetLine() int {return m.Line}
+func (m *MatchStmt) isStmt()      {}
+func (m *MatchStmt) GetLine() int { return m.Line }
 
 // EnumDecl
 func (p *Parser) parseEnum() *EnumDecl {
@@ -130,7 +130,7 @@ func (p *Parser) parseEnum() *EnumDecl {
 	}
 }
 
-func (p *Parser) parseEnumLiteral(parentName string) Expression {
+func (p *Parser) parseEnumLiteral(parentName string) Expres {
 	// 1. استهلاك النقطة الفاصلة '.' الصريحة
 	p.expectType(DOT)
 
@@ -146,7 +146,7 @@ func (p *Parser) parseEnumLiteral(parentName string) Expression {
 
 	// 4. استخدام نفس المنطق الهندسي القياسي الخاص بك لقراءة وتجميع الخصائص
 	for p.pos < len(p.tokens) && p.currentToken().Type != CLS_BRACE {
-		var value Expression
+		var value Expres
 		line := p.currentToken().Line
 
 		if p.currentToken().Type == IDENT && p.peekToken().Type == COLON {
@@ -215,7 +215,7 @@ func (p *Parser) parseSwitch() Statement {
 		if p.currentToken().Type == CASE {
 			p.expectType(CASE)
 
-			conditions := []Expression{}
+			conditions := []Expres{}
 
 			for {
 				p.skip()
@@ -305,7 +305,7 @@ func (p *Parser) parseMatch() Statement {
 	line := p.currentToken().Line
 	p.expectType(MATCH)
 
-	var objExpr Expression
+	var objExpr Expres
 
 	if p.currentToken().Type == IDENT && p.pos+1 < len(p.tokens) &&
 		(p.tokens[p.pos+1].Type == OPN_BRACE || p.tokens[p.pos+1].Type == NEW_LINE) {
@@ -324,7 +324,6 @@ func (p *Parser) parseMatch() Statement {
 	cases := []CaseBlock{}
 	var elseBlock *FrameBlock = nil
 
-
 	for p.pos < len(p.tokens) && p.currentToken().Type != CLS_BRACE {
 		p.skipNewlinesAndSpaces()
 
@@ -338,7 +337,7 @@ func (p *Parser) parseMatch() Statement {
 			p.skipNewlinesAndSpaces()
 
 			variantNameTok := p.expectIdent()
-			conditions := []Expression{
+			conditions := []Expres{
 				&IdentExpr{Name: variantNameTok.Lexeme, Line: variantNameTok.Line, Type: nil},
 			}
 
@@ -377,14 +376,14 @@ func (p *Parser) parseMatch() Statement {
 			elseBlock = &FrameBlock{Stmts: elseStmts, Line: line}
 			break
 		} else {
-			p.appendErrorf("syntax error inside match block: unexpected token %s (%q)", 
+			p.appendErrorf("syntax error inside match block: unexpected token %s (%q)",
 				p.currentToken().Line, p.currentToken().Type.String(), p.currentToken().Lexeme)
 			p.pos++
 		}
 	}
 
 	p.skipNewlinesAndSpaces()
-	p.expectType(CLS_BRACE) 
+	p.expectType(CLS_BRACE)
 
 	return &MatchStmt{
 		Object: objExpr,

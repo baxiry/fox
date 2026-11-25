@@ -33,15 +33,15 @@ type AST struct {
 }
 
 // Expr represents expressions that return a value (e.g., numbers, calls, binary ops).
-type Expression interface {
+type Expres interface {
 	Node
 	GetLine() int
 	isExpr()
 }
 
 type IndexExpr struct {
-	Target Expression // The array variable (e.g., list)
-	Index  Expression // The index expression (e.g., i + 1)
+	Target Expres // The array variable (e.g., list)
+	Index  Expres // The index expression (e.g., i + 1)
 	Line   int
 }
 
@@ -52,7 +52,7 @@ func (e *IndexExpr) GetLine() int { return e.Line }
 type VarDeclar struct {
 	Name  string
 	Type  *symbols.Type
-	Value Expression
+	Value Expres
 	Line  int
 }
 
@@ -110,13 +110,13 @@ type Param struct {
 }
 
 type FieldAccessExpr struct {
-	Object Expression
+	Object Expres
 	Field  string
 	Line   int
 }
 
 type TryExpr struct {
-	Expr Expression
+	Expr Expres
 	Line int
 }
 

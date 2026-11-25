@@ -1,0 +1,11 @@
+fn main() {
+var i int
+for i = 0;i< 100; i++ {
+
+    if i > 50 {
+        continue
+    }
+    if i % 10 == 0 {
+        printf("%d", i)
+    }
+}

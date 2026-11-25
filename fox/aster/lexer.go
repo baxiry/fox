@@ -46,13 +46,24 @@ const (
 	MINUS
 	STAR
 	SLASH
+	MOD
 	ASSIGN
 	DEFINE
 	PLUS_ASSIGN
 	PLUS_DEFINE
 	PLUS_PLUS
-	EQ
-	NEQ
+	MINUS_MINUS
+	MINUS_ASSIGN
+	MUL_ASSIGN
+	DIV_ASSIGN
+	MOD_ASSIGN
+	XOR     // ^
+	SHR     // >>
+	SHL     // <<
+	BIT_NOT // ~
+
+	EQ  // ==
+	NEQ //!=
 	LT
 	GT
 	LTE
@@ -244,6 +255,38 @@ func Lexer(input string) []Token {
 				ls.addToken()
 				ls.tokens = append(ls.tokens, Token{Type: OR, Lexeme: "||", Line: ls.line, Column: ls.col})
 
+			case r == '-' && next == '-':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: MINUS_MINUS, Lexeme: "--", Line: ls.line, Column: ls.col})
+
+			case r == '+' && next == '=':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: PLUS_ASSIGN, Lexeme: "+=", Line: ls.line, Column: ls.col})
+
+			case r == '-' && next == '=':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: MINUS_ASSIGN, Lexeme: "-=", Line: ls.line, Column: ls.col})
+
+			case r == '*' && next == '=':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: MUL_ASSIGN, Lexeme: "*=", Line: ls.line, Column: ls.col})
+
+			case r == '/' && next == '=':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: DIV_ASSIGN, Lexeme: "/=", Line: ls.line, Column: ls.col})
+
+			case r == '%' && next == '=':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: MOD_ASSIGN, Lexeme: "%=", Line: ls.line, Column: ls.col})
+
+			case r == '<' && next == '<':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: SHL, Lexeme: "<<", Line: ls.line, Column: ls.col})
+
+			case r == '>' && next == '>':
+				ls.addToken()
+				ls.tokens = append(ls.tokens, Token{Type: SHR, Lexeme: ">>", Line: ls.line, Column: ls.col})
+
 			default:
 				matched = false
 			}
@@ -291,8 +334,14 @@ func Lexer(input string) []Token {
 				}
 			}
 
-			if i+1 < len(input) && unicode.IsDigit(rune(input[i+1])) &&
-				(len(ls.tokens) == 0 || ls.tokens[len(ls.tokens)-1].Type != IDENT) {
+			prevType := EOF
+			if len(ls.tokens) > 0 {
+				prevType = ls.tokens[len(ls.tokens)-1].Type
+			}
+			isUnaryContext := prevType != IDENT && prevType != INT && prevType != FLOAT &&
+				prevType != CLS_PAREN && prevType != CLS_BRACK
+
+			if i+1 < len(input) && unicode.IsDigit(rune(input[i+1])) && isUnaryContext {
 				ls.current.WriteRune(r)
 				i++
 				ls.col++
@@ -321,6 +370,23 @@ func Lexer(input string) []Token {
 		case '/':
 			ls.addToken()
 			ls.tokens = append(ls.tokens, Token{Type: SLASH, Lexeme: tkn, Line: ls.line, Column: ls.col})
+			i++
+			continue
+		case '%':
+			ls.addToken()
+			ls.tokens = append(ls.tokens, Token{Type: MOD, Lexeme: tkn, Line: ls.line, Column: ls.col})
+			i++
+			continue
+
+		case '^':
+			ls.addToken()
+			ls.tokens = append(ls.tokens, Token{Type: XOR, Lexeme: tkn, Line: ls.line, Column: ls.col})
+			i++
+			continue
+
+		case '~':
+			ls.addToken()
+			ls.tokens = append(ls.tokens, Token{Type: BIT_NOT, Lexeme: tkn, Line: ls.line, Column: ls.col})
 			i++
 			continue
 
@@ -494,8 +560,25 @@ func (t TokenType) String() string {
 		return "ASSIGN"
 	case DEFINE:
 		return "DEFINE"
+	case MOD:
+		return "MOD"
 	case PLUS_PLUS:
 		return "PLUS_PLUS"
+
+	case PLUS_ASSIGN:
+		return "PLUS_ASSIGN"
+	case MINUS_ASSIGN:
+		return "MINUS_MINUS"
+	case MUL_ASSIGN:
+		return "MUL_ASSIGN"
+	case MOD_ASSIGN:
+		return "MOD_ASSIGN"
+	case BIT_NOT:
+		return "~"
+	case SHR:
+		return "SHR"
+	case SHL:
+		return "SHL"
 	case EQ:
 		return "EQ"
 	case NEQ:

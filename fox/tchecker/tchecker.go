@@ -76,7 +76,7 @@ var (
 	BoolType   = &symbols.Type{Name: "bool"}
 )
 
-func (tc *TypeChecker) inferType(expr aster.Expression) *symbols.Type {
+func (tc *TypeChecker) inferType(expr aster.Expres) *symbols.Type {
 	if expr == nil {
 		return nil
 	}
@@ -103,6 +103,8 @@ func (tc *TypeChecker) inferType(expr aster.Expression) *symbols.Type {
 			}
 			return e.Type
 		}
+
+		tc.appendErrorf("undefined identifier: %s", e.Line, e.Name)
 		return &symbols.Type{Name: aster.INVALID.String(), PtrDepth: 0}
 
 	case *aster.IndexExpr:
@@ -217,7 +219,6 @@ func (tc *TypeChecker) registerFunctions(ast *aster.AST) {
 						Size:     f.Return.Fields[0].Type.Size,
 					}
 				} else {
-					// إرجاع متعدد: إنشاء نوع الهيكل الضمني
 					envelopeName := "_res_" + f.FuncName
 					funcType = &symbols.Type{
 						Name:     envelopeName,
@@ -225,13 +226,12 @@ func (tc *TypeChecker) registerFunctions(ast *aster.AST) {
 						IsArray:  false,
 					}
 
-					// *** الإصلاح الأساسي ***
-					// تسجيل الهيكل الضمني وحقوله في GlobalTable ليتعرف عليه checkFieldAccess
 					structSym := &symbols.Symbol{
 						Name:   envelopeName,
 						Kind:   "struct",
 						Fields: []symbols.StructField{},
 					}
+
 					for idx, field := range f.Return.Fields {
 						fieldName := field.Name
 						if fieldName == "" {
@@ -355,8 +355,8 @@ func (tc *TypeChecker) checkTypeMatch(expected, actual *symbols.Type, line int) 
 }
 
 // دالة التوسيع التلقائي لملء بقية القائمة بالقيم الصفرية (ZeroValueExpr)
-func (tc *TypeChecker) expandReturnWithZeros(stmt *aster.ReturnStmt, fields []symbols.ReturnField, expr aster.Expression, isErrReturn bool) {
-	newValues := make([]aster.Expression, len(fields))
+func (tc *TypeChecker) expandReturnWithZeros(stmt *aster.ReturnStmt, fields []symbols.ReturnField, expr aster.Expres, isErrReturn bool) {
+	newValues := make([]aster.Expres, len(fields))
 
 	for i, field := range fields {
 		if isErrReturn && i == len(fields)-1 {
@@ -371,21 +371,32 @@ func (tc *TypeChecker) expandReturnWithZeros(stmt *aster.ReturnStmt, fields []sy
 	stmt.Results = newValues
 }
 
-func (tc *TypeChecker) inferReturnTypes(expr aster.Expression) []*symbols.Type {
+// inferReturnTypes resolves all return types of an expression, supporting both
+// single-value expressions and multi-return function calls.
+func (tc *TypeChecker) inferReturnTypes(expr aster.Expres) []*symbols.Type {
 	if expr == nil {
 		return nil
 	}
 
-	// إذا كان التعبير استدعاء دالة CallExpr
+	// Handle multi-return function calls directly from function signature
 	if call, ok := expr.(*aster.CallExpr); ok {
 		if ident, ok := call.Callee.(*aster.IdentExpr); ok {
-			// البحث عن الدالة في جدول الرموز
 			if funcSym, found := tc.CurrentTable.Resolve(ident.Name); found && funcSym != nil {
-				// الاستخراج من حقل RetTp كائن التوقيع المرجع لديك
 				if funcSym.RetSig != nil && len(funcSym.RetSig.Fields) > 0 {
-					var types []*symbols.Type
+					// Validate call arguments via inferType before unpacking return fields
+					tc.inferType(expr)
+
+					totalReturns := len(funcSym.RetSig.Fields)
+					if funcSym.RetSig.HasError {
+						totalReturns++
+					}
+
+					types := make([]*symbols.Type, 0, totalReturns)
 					for _, field := range funcSym.RetSig.Fields {
-						types = append(types, field.Type)
+						types = append(types, tc.cloneType(field.Type))
+					}
+					if funcSym.RetSig.HasError {
+						types = append(types, &symbols.Type{Name: "error"})
 					}
 					return types
 				}
@@ -393,14 +404,13 @@ func (tc *TypeChecker) inferReturnTypes(expr aster.Expression) []*symbols.Type {
 		}
 	}
 
-	// للتعبيرات العادية التي ترجع قيمة واحدة
+	// Fallback for single-value expressions, void calls, or undefined identifiers
 	t := tc.inferType(expr)
 	if t == nil {
-		return []*symbols.Type{{Name: "INVALID"}}
+		return []*symbols.Type{{Name: aster.INVALID.String()}}
 	}
 	return []*symbols.Type{t}
 }
-
 func (tc *TypeChecker) Check(a *aster.AST) {
 	tc.checkGlobalVarsAndStructs(a)
 	tc.registerFunctions(a)

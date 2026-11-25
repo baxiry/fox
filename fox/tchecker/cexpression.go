@@ -100,7 +100,7 @@ func (tc *TypeChecker) inferFieldAccessExpr(fa *aster.FieldAccessExpr) *symbols.
 }
 
 // checkExpr visits, decorates nodes with their resolved types, and validates individual expressions.
-func (tc *TypeChecker) checkExpr(expr aster.Expression) {
+func (tc *TypeChecker) checkExpr(expr aster.Expres) {
 	if expr == nil {
 		return
 	}

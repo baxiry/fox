@@ -18,12 +18,12 @@ type ContinueNode struct {
 func (ContinueNode) isStmt() {}
 
 type ReturnStmt struct {
-	Results []Expression
+	Results []Expres
 	Line    int
 }
 
 type IfStmt struct {
-	Cond    Expression
+	Cond    Expres
 	Then    *FrameBlock
 	Else    Statement
 	HasElse bool
@@ -32,38 +32,38 @@ type IfStmt struct {
 
 type ForStmt struct {
 	Init Statement
-	Cond Expression
+	Cond Expres
 	Post Statement
 	Body *FrameBlock
 	Line int
 }
 
 type Assign struct {
-	Targets []Expression
+	Targets []Expres
 	Op      string
-	Value   Expression
+	Value   Expres
 	Line    int
 }
 
 type Declar struct {
-	Targets []Expression
+	Targets []Expres
 	Op      string
-	Value   Expression
+	Value   Expres
 	Line    int
 }
 
 type ExprStmt struct {
-	Expr Expression
+	Expr Expres
 	Line int
 }
 
 type FieldValue struct {
-	Field IdentExpr  // something like 'obj'
-	Value Expression // NumberExpr{10}
+	Field IdentExpr // something like 'obj'
+	Value Expres    // NumberExpr{10}
 }
 
 type SpawnStmt struct {
-	Call Expression
+	Call Expres
 	Line int
 }
 
@@ -143,7 +143,7 @@ func (p *Parser) parseVarDeclar() Statement {
 	nameTok := p.expectIdent()
 
 	var typ *symbols.Type = nil
-	var value Expression = nil
+	var value Expres = nil
 
 	curr := p.currentToken()
 	if curr.Type == IDENT || curr.Type == OPN_BRACK || curr.Type == STAR {
@@ -305,7 +305,7 @@ func (p *Parser) parseFor() Statement {
 
 			/* Inject the structural sugar directly, transforming it into a standard i = i + 1 node */
 			forStmt.Post = &Assign{
-				Targets: []Expression{targetIdent},
+				Targets: []Expres{targetIdent},
 				Op:      "=",
 				Value: &BinaryExpr{
 					Op:    "+",
@@ -357,7 +357,7 @@ func (p *Parser) parseReturn() Statement {
 		}
 	}
 
-	results := make([]Expression, 0)
+	results := make([]Expres, 0)
 
 	for {
 		expr := p.parseExpr()
@@ -447,7 +447,7 @@ func (p *Parser) parseExprStatement() Statement {
 // ParseDefOrAssign processes variable initialization or inline target value mutations.
 // It acts as a static syntactic transformer for shorthand arithmetic increment steps.
 func (p *Parser) parseDefOrAssign() Statement {
-	var targets []Expression
+	var targets []Expres
 
 	// 1. قراءة الهدف الأول على اليسار
 	firstTarget := p.parsePostfix()

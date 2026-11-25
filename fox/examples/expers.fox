@@ -1,0 +1,6 @@
+fn main() {
+   i := 10
+   if i % 10 == 0 {
+      printf("ok %d", i)
+   }
+}
