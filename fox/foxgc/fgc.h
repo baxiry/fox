@@ -1,4 +1,3 @@
-
 #ifndef FGC_H
 #define FGC_H
 
@@ -13,14 +12,15 @@
 #define false 0
 #endif
 
-// Aligned 8-Byte Object Header layout optimized for rapid branchless tracing
+// Aligned 8-Byte Object Header layout with exact pointer count at payload head
 typedef struct {
-    uint16_t cycle;    // 2 Bytes: The marking epoch cycle tracker
-    uint16_t type_tag; // 2 Bytes: Supports over 65k enterprise types & unions
-    uint8_t has_pointers; // 1 Byte: Explicit flag (0 = primitive, 1 = trace)
-    uint8_t error_flag;   // for error
-    uint8_t padding[2];
-} FoxHeader; // Total size  = 8 Bytes
+    uint16_t cycle;     // 2 Bytes: The marking epoch cycle tracker
+    uint16_t type_tag;  // 2 Bytes: Supports over 65k enterprise types & unions
+    uint16_t ptr_count; // 2 Bytes: Exact number of leading payload words that
+                        // are pointers
+    uint8_t error_flag; // 1 Byte: Error flag
+    uint8_t reserved;   // 1 Byte: Reserved alignment byte
+} FoxHeader;            // Total size = 8 Bytes
 
 // Size-class descriptor matching the dynamic adaptive block map framework
 typedef struct {
@@ -50,16 +50,16 @@ typedef enum {
 
 #define NUM_CLASSES 8
 
-extern FgcClass fgc_classes[NUM_CLASSES];
+extern FgcClass classes[NUM_CLASSES];
 extern uint64_t global_current_cycle;
-extern void *fgc_heap_base;
+extern void *heap_base;
 extern uintptr_t global_stack_top;
 extern uint8_t block_map[NUM_BLOCKS];
 
-void fgc_init(void *main_stack_top);
-void *fgc_alloc(uint8_t class_idx, uint16_t type_tag, uint8_t has_pointers);
-void *fgc_alloc_large(size_t size, uint16_t type_tag, uint8_t has_pointers);
-void fgc_collect(void *current_stack_bottom);
-void fgc_trigger_collection(void *current_stack_bottom);
+void init(void *main_stack_top);
+void *alloc(uint8_t class_idx, uint16_t type_tag, uint16_t ptr_count);
+void *alloc_large(size_t size, uint16_t type_tag, uint16_t ptr_count);
+void collect(void *current_stack_bottom);
+void trigger_collection(void *current_stack_bottom);
 
 #endif // FGC_H
