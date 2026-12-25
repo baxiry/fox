@@ -1,0 +1,112 @@
+struct Node {
+    next *Node
+    padding [256]int
+    val int
+}
+
+struct AuxItem {
+    tag int
+    padding [32]int
+    extra int
+}
+
+fn makeNode(val int, next *Node) *Node {
+    var node *Node = &Node{val: val, next: next}
+    return node
+}
+
+fn makeAux(tag int) *AuxItem {
+    var item *AuxItem = &AuxItem{tag: tag, extra: tag + 1}
+    return item
+}
+
+fn removeMatching(head *Node, keepMod int) *Node {
+    var dummy *Node = makeNode(0, head)
+    var prev *Node = dummy
+    var curr *Node = head
+    for curr != nil {
+        var nxt *Node = curr.next
+        if (curr.val % keepMod) == 0 {
+            prev.next = nxt
+        } else {
+            prev = curr
+        }
+        curr = nxt
+    }
+    return dummy.next
+}
+
+fn insertMidWaves(head *Node, wave int, countPerWave int) *Node {
+    var currentHead *Node = head
+    var i int = 0
+    for i < countPerWave {
+        var id int = wave * 100000 + i
+        var fresh *Node = makeNode(id, nil)
+        if currentHead == nil || (i % 5) == 0 {
+            fresh.next = currentHead
+            currentHead = fresh
+        } else {
+            var pos *Node = currentHead
+            var steps int = (i * 3) % 17
+            var s int = 0
+            for s < steps && pos.next != nil {
+                pos = pos.next
+                s = s + 1
+            }
+            fresh.next = pos.next
+            pos.next = fresh
+        }
+        i = i + 1
+    }
+    return currentHead
+}
+
+fn simulateSideNoise(iter int) {
+    var keepOne *AuxItem = nil
+    var j int = 0
+    for j < 400 {
+        var tmp *AuxItem = makeAux(iter * 1000 + j)
+        if (j % 97) == 0 {
+            keepOne = tmp
+        }
+        j = j + 1
+    }
+    if keepOne != nil {
+        printf("Aux tag: %d\n", keepOne.tag)
+    }
+}
+
+fn countAlive(head *Node) int {
+    var count int = 0
+    var p *Node = head
+    for p != nil {
+        count = count + 1
+        p = p.next
+    }
+    return count
+}
+
+fn main() {
+    var l1 *Node = nil
+    var l2 *Node = nil
+    var round int = 1
+
+    for round <= 8 {
+        l1 = insertMidWaves(l1, round, 4000)
+        simulateSideNoise(round)
+        if (round % 2) == 0 {
+            l1 = removeMatching(l1, 3)
+        }
+        round = round + 1
+    }
+
+    for round <= 16 {
+        l2 = insertMidWaves(l2, round, 3500)
+        l2 = removeMatching(l2, 4)
+        simulateSideNoise(round)
+        round = round + 1
+    }
+
+    printf("l1 alive: %d\n", countAlive(l1))
+    printf("l2 alive: %d\n", countAlive(l2))
+}

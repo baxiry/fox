@@ -126,7 +126,16 @@ func (tc *TypeChecker) checkUnaryExpr(expr *aster.UnaryExpr) *symbols.Type {
 	}
 
 	switch expr.Op {
+
 	case "&":
+		switch expr.Expr.(type) {
+		case *aster.IdentExpr, *aster.FieldAccessExpr, *aster.IndexExpr, *aster.StructLiteral:
+			// valid
+		default:
+			tc.appendErrorf("cannot take address of non-addressable expression", expr.Line)
+			return &symbols.Type{Name: aster.INVALID.String()}
+		}
+
 		// Fox Rule: No multi-level pointers (PtrDepth must be 0 before taking address)
 		if operandType.PtrDepth >= 1 {
 			tc.appendErrorf("multi-level ptr are not allowed", expr.Line)
@@ -136,8 +145,10 @@ func (tc *TypeChecker) checkUnaryExpr(expr *aster.UnaryExpr) *symbols.Type {
 		// Address-of: Increment the pointer depth to 1
 		return &symbols.Type{
 			Name:     operandType.Name,
+			Size:     operandType.Size,
+			Fields:   operandType.Fields,
 			IsArray:  operandType.IsArray,
-			PtrDepth: operandType.PtrDepth + 1,
+			PtrDepth: operandType.PtrDepth + 1, // or 0 at "*" case
 		}
 
 	case "*":
@@ -150,6 +161,8 @@ func (tc *TypeChecker) checkUnaryExpr(expr *aster.UnaryExpr) *symbols.Type {
 		// Return a copy with PtrDepth 0
 		return &symbols.Type{
 			Name:     operandType.Name,
+			Size:     operandType.Size,
+			Fields:   operandType.Fields,
 			IsArray:  operandType.IsArray,
 			PtrDepth: 0,
 		}

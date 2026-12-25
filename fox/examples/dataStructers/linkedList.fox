@@ -1,0 +1,25 @@
+// linked list
+struct Node {
+    val int
+    next *Node
+}
+
+fn buildList(n int) *Node {
+    var head *Node = nil
+    for i := 0; i < n; i = i + 1 {
+        head = &Node{val: i, next: head}
+    }
+    return head
+}
+
+fn main() {
+    // 1. Allocate 500,000 nodes and drop reference to trigger automatic GC sweep
+    temp := buildList(5000000)
+
+    // 2. Allocate 100,000 live nodes to verify surviving objects and memory reuse
+    live := buildList(1000000)
+    printf("Head value: %d\n", live.val)
+    printf("Head value: %d\n", temp.val)
+    
+    temp = nil
+}

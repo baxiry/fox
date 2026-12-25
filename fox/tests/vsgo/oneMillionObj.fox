@@ -1,0 +1,17 @@
+struct User {
+    name string
+    age int
+    padding [256]int
+}
+
+var sink *User
+
+fn newUser(i int) *User {
+    return &User{name: "Test", age: i}
+}
+
+fn main() {
+    for i := 0; i < 1000000; i++ {
+        sink = newUser(i)
+    }
+}

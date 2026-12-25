@@ -52,12 +52,21 @@ func (tc *TypeChecker) checkStructLiteral(lit *aster.StructLiteral) *symbols.Typ
 		}
 	}
 
-	// 4. Return the explicit struct as an symbols.Type pointer with 0 pointer depth
-	return &symbols.Type{
+	// 4. Populate full type metadata onto lit.Type for CGen and return it
+	var structSize int
+	if structSym.Type != nil {
+		structSize = structSym.Type.Size
+	}
+
+	resolvedType := &symbols.Type{
 		Name:     structName,
 		PtrDepth: 0,
 		IsArray:  false,
+		Size:     structSize,
+		Fields:   structSym.Fields,
 	}
+	lit.Type = resolvedType
+	return resolvedType
 }
 
 func (tc *TypeChecker) checkGlobalVars(vars []aster.VarDeclar) {
@@ -71,16 +80,28 @@ func (tc *TypeChecker) checkGlobalVars(vars []aster.VarDeclar) {
 }
 
 func (tc *TypeChecker) checkGlobalVarsAndStructs(ast *aster.AST) {
-	// 1. Register all Structs and Global Variables from Decls
+	// Pass 1: Pre-register all Struct names in GlobalTable to support self-referential fields (e.g., next *Node)
+	for _, decl := range ast.Decls {
+		if d, ok := decl.(*aster.Struct); ok {
+			tc.GlobalTable.Define(d.Name, &symbols.Symbol{
+				Name:   d.Name,
+				Kind:   "struct",
+				Fields: []symbols.StructField{},
+				Type: &symbols.Type{
+					Name: d.Name,
+					Size: 0,
+				},
+			})
+		}
+	}
+
+	// Pass 2: Validate Struct fields, compute struct Size, and register Global Variables
 	for _, decl := range ast.Decls {
 		switch d := decl.(type) {
 
 		case *aster.Struct:
-			sym := &symbols.Symbol{
-				Name:   d.Name,
-				Kind:   "struct",
-				Fields: []symbols.StructField{},
-			}
+			sym, _ := tc.GlobalTable.Resolve(d.Name)
+			totalSize := 0
 
 			for _, f := range d.Fields {
 				if f.Name != "" {
@@ -90,18 +111,43 @@ func (tc *TypeChecker) checkGlobalVarsAndStructs(ast *aster.AST) {
 							d.Line, cleanTypeName, f.Name, d.Name)
 						continue
 					}
+
+					// Determine field size (8 bytes for pointers; lookup or fallback to 8 bytes for primitives/structs)
+					fieldSize := f.Type.Size
+					if f.Type.PtrDepth > 0 {
+						fieldSize = 8
+					} else if fieldSize == 0 {
+						if fieldSym, exists := tc.GlobalTable.Resolve(cleanTypeName); exists && fieldSym.Type != nil {
+							fieldSize = fieldSym.Type.Size
+						} else {
+							fieldSize = 8 // default 64-bit word size for int/float/bool
+						}
+					}
+
+					// Prevent infinite recursion on non-pointer self-embedding (struct Node { next Node })
+					if cleanTypeName == d.Name && f.Type.PtrDepth == 0 {
+						tc.appendErrorf("invalid recursive struct field '%s' in '%s' (must be a pointer)",
+							d.Line, f.Name, d.Name)
+						continue
+					}
+
+					totalSize += fieldSize
 					sym.Fields = append(sym.Fields, symbols.StructField{
 						Name: f.Name,
 						Type: &symbols.Type{
 							Name:     f.Type.Name,
 							PtrDepth: f.Type.PtrDepth,
 							IsArray:  f.Type.IsArray,
-							Size:     f.Type.Size,
+							Size:     fieldSize,
 						},
 					})
 				}
 			}
-			tc.GlobalTable.Define(d.Name, sym)
+
+			if sym.Type != nil {
+				sym.Type.Size = totalSize
+				sym.Type.Fields = sym.Fields
+			}
 
 		case *aster.VarDeclar:
 			var finalType *symbols.Type
@@ -134,7 +180,6 @@ func (tc *TypeChecker) checkGlobalVarsAndStructs(ast *aster.AST) {
 		}
 	}
 }
-
 func (tc *TypeChecker) checkMultiAssignment(left []aster.Expres, right []aster.Expres, isDefine bool, line int) {
 
 	var expandedRightTypes []*symbols.Type
@@ -506,6 +551,11 @@ func (tc *TypeChecker) checkAssign(stmt *aster.Assign) {
 		// Ensure we cannot assign a void expression
 		if targetRhsType.Name == "void" {
 			tc.appendErrorf("cannot assign void value on line %d", stmt.Line)
+			continue
+		}
+
+		// Allow assigning nil to any pointer type
+		if targetRhsType.Name == "nil" && lhsType.PtrDepth > 0 {
 			continue
 		}
 

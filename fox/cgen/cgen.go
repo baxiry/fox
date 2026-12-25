@@ -17,6 +17,7 @@ type Codegen struct {
 	indent           int
 	CurrentFunction  *aster.Func
 	definedEnvelopes map[string]bool
+	tmpCounter       int
 }
 
 func NewCodegen(proj *aster.Project) *Codegen {
@@ -204,7 +205,7 @@ func (cg *Codegen) genGlobalVar(decl *aster.VarDeclar) {
 func (cg *Codegen) genFunction(f *aster.Func) {
 	cg.CurrentFunction = f
 
-	// 1. تحديد نوع الإرجاع: إذا كانت الدالة تمتلك Envelope نستخدم اسمه، وإلا نستخدم النوع العادي
+	// 1. Determine return type: use Envelope name if present, otherwise use standard type
 	retType := cg.getFuncReturnType(f)
 	//	if f.ReturnEnvelope != nil {
 	//		retType = f.ReturnEnvelope.Name
@@ -222,7 +223,7 @@ func (cg *Codegen) genFunction(f *aster.Func) {
 
 	cg.indent++
 
-	// 2. تهيئة الـ Stack / GC في بداية main
+	// 2. Initialize Stack / GC at the start of main
 	if f.FuncName == "main" {
 		cg.writeIndent()
 		fmt.Fprintf(&cg.sourceStream, "int32_t stack_top_anchor;\n")
@@ -230,7 +231,7 @@ func (cg *Codegen) genFunction(f *aster.Func) {
 		fmt.Fprintf(&cg.sourceStream, "fgc_init(&stack_top_anchor);\n")
 	}
 
-	// 3. تصريح متغيرات الإرجاع الأصلي في أول سطر من جسم الدالة
+	// 3. Declare native return variables at the first line of the function body
 	if f.Return != nil && len(f.Return.Fields) > 0 {
 		for i, field := range f.Return.Fields {
 			fieldName := field.Name
@@ -248,7 +249,7 @@ func (cg *Codegen) genFunction(f *aster.Func) {
 		}
 	}
 
-	// 4. طباعة أسطر جسم الدالة
+	// 4. Emit function body statements
 	if f.Body != nil {
 		for _, stmt := range f.Body.Stmts {
 			cg.genStmt(stmt)
@@ -305,7 +306,10 @@ func (cg *Codegen) genBlock(block *aster.FrameBlock) {
 	cg.sourceStream.WriteString("}\n")
 }
 
+// genHeapStructLiteral allocates a struct or enum variant on the Fox GC heap,
+// initializes its fields, and yields the allocated pointer via a statement expression.
 func (cg *Codegen) genHeapStructLiteral(lit *aster.StructLiteral, targetVarName string) {
+	_ = targetVarName
 	rawName := lit.Type.Name
 	structName := rawName
 	variantName := ""
@@ -321,9 +325,14 @@ func (cg *Codegen) genHeapStructLiteral(lit *aster.StructLiteral, targetVarName 
 	classIdx := cg.calculateClassIndex(structName)
 	hasPointers := cg.structHasPointers(structName)
 	typeTag := 1
+	tmpVar := "_fgc_obj"
 
-	fmt.Fprintf(&cg.sourceStream, "    %s* %s = (%s*)((char*)fgc_alloc(%d, %d, %d) + 8);\n",
-		structName, targetVarName, structName, classIdx, typeTag, hasPointers)
+	cg.sourceStream.WriteString("({\n")
+	cg.indent++
+
+	cg.writeIndent()
+	fmt.Fprintf(&cg.sourceStream, "%s* %s = (%s*)((char*)fgc_alloc(%d, %d, %d) + 8);\n",
+		structName, tmpVar, structName, classIdx, typeTag, hasPointers)
 
 	if isEnumVariant {
 		generatedTagValue := 0
@@ -335,28 +344,43 @@ func (cg *Codegen) genHeapStructLiteral(lit *aster.StructLiteral, targetVarName 
 		}
 
 		cg.writeIndent()
-		fmt.Fprintf(&cg.sourceStream, "%s->_tag = %d;\n", targetVarName, generatedTagValue)
+		fmt.Fprintf(&cg.sourceStream, "%s->_tag = %d;\n", tmpVar, generatedTagValue)
 
 		for _, providedField := range lit.Fields {
 			cg.writeIndent()
-			fmt.Fprintf(&cg.sourceStream, "%s->variants.%s.%s = ", targetVarName, variantName, providedField.Name)
+			fmt.Fprintf(&cg.sourceStream, "%s->variants.%s.%s = ", tmpVar, variantName, providedField.Name)
 			cg.genExpr(providedField.Value)
 			cg.sourceStream.WriteString(";\n")
 		}
 	} else {
 		for _, providedField := range lit.Fields {
 			cg.writeIndent()
-			fmt.Fprintf(&cg.sourceStream, "%s->%s = ", targetVarName, providedField.Name)
+			fmt.Fprintf(&cg.sourceStream, "%s->%s = ", tmpVar, providedField.Name)
 			cg.genExpr(providedField.Value)
 			cg.sourceStream.WriteString(";\n")
 		}
 	}
+
+	cg.writeIndent()
+	fmt.Fprintf(&cg.sourceStream, "%s;\n", tmpVar)
+
+	cg.indent--
+	cg.writeIndent()
+	cg.sourceStream.WriteString("})")
 }
 
 func (cg *Codegen) genExpr(expr aster.Expres) {
 	switch e := expr.(type) {
 
 	case *aster.UnaryExpr:
+		// إذا كان التعبير &Struct{...} -> نخصصه مباشرة عبر fgc_alloc
+		if e.Op == "&" {
+			if sl, ok := e.Expr.(*aster.StructLiteral); ok {
+				cg.genHeapStructLiteral(sl, "_fox_tmp")
+				return
+			}
+		}
+
 		fmt.Fprintf(&cg.sourceStream, "%s", e.Op)
 		cg.genExpr(e.Expr)
 
@@ -395,6 +419,7 @@ func (cg *Codegen) genExpr(expr aster.Expres) {
 				cg.sourceStream.WriteString(";\n")
 			}
 		}
+
 	case *aster.StructLiteral:
 		fmt.Fprintf(&cg.sourceStream, "(%s){", e.Type.Name)
 		for i, field := range e.Fields {

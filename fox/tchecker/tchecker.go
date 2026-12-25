@@ -32,7 +32,6 @@ type TypeChecker struct {
 }
 
 // NewTypeChecker
-
 func NewTypeChecker() *TypeChecker {
 
 	global := symbols.NewSymbolTable(nil)
@@ -95,6 +94,11 @@ func (tc *TypeChecker) inferType(expr aster.Expres) *symbols.Type {
 		return &symbols.Type{Name: "bool", PtrDepth: 0, IsArray: false}
 
 	case *aster.IdentExpr:
+		if e.Name == "nil" {
+			e.Type = &symbols.Type{Name: "nil", PtrDepth: 1, IsArray: false}
+			return e.Type
+		}
+
 		sym, exists := tc.CurrentTable.Resolve(e.Name)
 		if exists && sym.Type != nil {
 			e.Type = &symbols.Type{
