@@ -1,4 +1,3 @@
-
 #define _POSIX_C_SOURCE 199309L
 #include "../collect.h"
 #include "../heap.h"
@@ -8,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 typedef struct Node {
@@ -15,16 +15,45 @@ typedef struct Node {
     uint64_t value;
 } Node;
 
-enum { TYPE_NODE = 0 };
+typedef struct MidNode {
+    struct MidNode *next;
+    uint64_t pad[7]; /* ~64 بايت */
+} MidNode;
+
+typedef struct BigNode {
+    struct BigNode *next;
+    uint64_t pad[31]; /* ~256 بايت */
+} BigNode;
+
+enum { TYPE_NODE = 0, TYPE_MID = 1, TYPE_BIG = 2 };
 
 static const uint32_t node_ptrs[] = {offsetof(Node, next)};
+static const uint32_t mid_ptrs[] = {offsetof(MidNode, next)};
+static const uint32_t big_ptrs[] = {offsetof(BigNode, next)};
 
-static const TypeDesc g_types[] = {[TYPE_NODE] = {.name = "Node",
-                                                  .instance_size = sizeof(Node),
-                                                  .ptr_offsets = node_ptrs,
-                                                  .ptr_count = 1,
-                                                  .trace = NULL}};
-
+static const TypeDesc g_types[] = {
+    {
+        .name = "Node",
+        .instance_size = sizeof(Node),
+        .ptr_offsets = node_ptrs,
+        .ptr_count = 1,
+        .trace = NULL,
+    },
+    {
+        .name = "MidNode",
+        .instance_size = sizeof(MidNode),
+        .ptr_offsets = mid_ptrs,
+        .ptr_count = 1,
+        .trace = NULL,
+    },
+    {
+        .name = "BigNode",
+        .instance_size = sizeof(BigNode),
+        .ptr_offsets = big_ptrs,
+        .ptr_count = 1,
+        .trace = NULL,
+    },
+};
 static uint64_t now_us(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -51,6 +80,33 @@ static void alloc_dead(Heap *heap, size_t count) {
             return;
         d->value = 0xdeadULL;
         d->next = NULL;
+    }
+}
+
+static void alloc_mixed_dead(Heap *heap, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        uint16_t tid = (uint16_t)(i % 3);
+        if (tid == TYPE_NODE) {
+            Node *p = (Node *)heap_alloc(heap, TYPE_NODE, sizeof(Node), 0);
+            if (!p)
+                abort();
+            p->next = NULL;
+            p->value = 0xdeadULL;
+        } else if (tid == TYPE_MID) {
+            MidNode *p =
+                (MidNode *)heap_alloc(heap, TYPE_MID, sizeof(MidNode), 0);
+            if (!p)
+                abort();
+            p->next = NULL;
+            p->pad[0] = 0xdeadULL;
+        } else {
+            BigNode *p =
+                (BigNode *)heap_alloc(heap, TYPE_BIG, sizeof(BigNode), 0);
+            if (!p)
+                abort();
+            p->next = NULL;
+            p->pad[0] = 0xdeadULL;
+        }
     }
 }
 
@@ -85,7 +141,7 @@ static void run_cycle(const char *label, Heap *heap, MarkStack *stack,
 
 int main(void) {
     Heap heap;
-    heap_init(&heap, g_types, 1);
+    heap_init(&heap, g_types, 3);
 
     MarkStack stack;
     mark_stack_init(&stack, 4096);
@@ -127,6 +183,14 @@ int main(void) {
     alloc_dead(&heap, 300000);
     dead_us = now_us() - t0;
     run_cycle("cycle_3", &heap, &stack, &head, live_us, dead_us, &sum_alloc_us,
+              &sum_pause_us);
+
+    /* الدورة 4: تعدد الأحجام (16B / 64B / 256B) — 300k كائن ميت مختلط */
+    t0 = now_us();
+    alloc_mixed_dead(&heap, 300000);
+    dead_us = now_us() - t0;
+    live_us = 0;
+    run_cycle("cycle_4", &heap, &stack, &head, live_us, dead_us, &sum_alloc_us,
               &sum_pause_us);
 
     printf("TOTAL      alloc=%7llu us  pause=%7llu us\n",

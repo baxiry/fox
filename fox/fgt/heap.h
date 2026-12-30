@@ -6,13 +6,31 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef SIZE_CLASS_COUNT
+#define SIZE_CLASS_COUNT 64
+#endif
+
 typedef struct Span Span;
+
+typedef struct SpanEntry {
+    const uint8_t *base;
+    Span *span;
+} SpanEntry;
 
 typedef struct Heap {
     Span *spans;
     void *large_head;
     const TypeDesc *types;
     uint16_t type_count;
+    Span *size_cache[SIZE_CLASS_COUNT];
+    uint64_t alloc_bump;
+    uint64_t alloc_free;
+    uint64_t alloc_span_new;
+    SpanEntry *span_tab;
+    size_t span_cap;
+    size_t span_count;
+    const uint8_t *min_addr;
+    const uint8_t *max_addr;
 } Heap;
 
 size_t large_total_bytes(void *payload);

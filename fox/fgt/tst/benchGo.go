@@ -11,7 +11,21 @@ type Node struct {
 	value uint64
 }
 
-var deadSink *Node
+type MidNode struct {
+	next *MidNode
+	pad  [7]uint64 // ~64 بايت
+}
+
+type BigNode struct {
+	next *BigNode
+	pad  [31]uint64 // ~256 بايت
+}
+
+var (
+	deadSink    *Node
+	deadMidSink *MidNode
+	deadBigSink *BigNode
+)
 
 func allocChain(count int, tail *Node, seed uint64) *Node {
 	cur := tail
@@ -33,6 +47,29 @@ func allocDead(count int) {
 		}
 	}
 	deadSink = nil
+}
+
+func allocMixedDead(count int) {
+	for i := 0; i < count; i++ {
+		switch i % 3 {
+		case 0:
+			deadSink = &Node{
+				next:  nil,
+				value: 0xdead,
+			}
+		case 1:
+			n := &MidNode{next: nil}
+			n.pad[0] = 0xdead
+			deadMidSink = n
+		default:
+			n := &BigNode{next: nil}
+			n.pad[0] = 0xdead
+			deadBigSink = n
+		}
+	}
+	deadSink = nil
+	deadMidSink = nil
+	deadBigSink = nil
 }
 
 func runCycle(
@@ -122,7 +159,14 @@ func main() {
 	deadDur = time.Since(t0)
 	runtime.ReadMemStats(&ms1)
 	runCycle("cycle_3", &head, liveDur, deadDur, ms1.NumGC-ms0.NumGC, &sumAlloc, &sumPause, &sumGCWall)
-
+	// الدورة 4: تعدد الأحجام (16B / 64B / 256B) — 300k كائن ميت مختلط
+	runtime.ReadMemStats(&ms0)
+	t0 = time.Now()
+	allocMixedDead(300000)
+	deadDur = time.Since(t0)
+	liveDur = 0
+	runtime.ReadMemStats(&ms1)
+	runCycle("cycle_4", &head, liveDur, deadDur, ms1.NumGC-ms0.NumGC, &sumAlloc, &sumPause, &sumGCWall)
 	fmt.Printf("TOTAL      alloc=%7d us  pause_stw=%6d us  gc_wall=%7d us\n",
 		sumAlloc.Microseconds(),
 		sumPause.Microseconds(),
