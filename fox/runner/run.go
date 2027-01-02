@@ -2,7 +2,6 @@ package runner
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,25 +12,43 @@ import (
 func Run(cCode string) error {
 	cwd, err := os.Getwd()
 	if err != nil {
-		log.Fatalf("Failed to retrieve current working directory: %v", err)
+		return fmt.Errorf("failed to retrieve current working directory: %w", err)
 	}
 
-	fgcSourcePath := filepath.Join(cwd, "foxgc", "fgc.c")
-	genFileName := filepath.Join(cwd, "out/main_gen.c")
-	outputExecutablePath := filepath.Join(cwd, "out/output")
+	gcDir := filepath.Join(cwd, "foxgc")
+	outDir := filepath.Join(cwd, "out")
+	genFileName := filepath.Join(outDir, "main_gen.c")
+	outputExecutablePath := filepath.Join(outDir, "output")
+
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return fmt.Errorf("failed to create output directory: %w", err)
+	}
 
 	// Emit the program payload onto the persistent storage layer
-	err = os.WriteFile(genFileName, []byte(cCode), 0644)
-	if err != nil {
-		log.Fatalf("Failed to physically write generated C code: %v", err)
+	if err := os.WriteFile(genFileName, []byte(cCode), 0644); err != nil {
+		return fmt.Errorf("failed to physically write generated C code: %w", err)
 	}
 
-	tccPath := "deps/tinycc/tcc"
-	libPath := "deps/tinycc"
+	tccPath := filepath.Join(cwd, "deps", "tinycc", "tcc")
+	libPath := filepath.Join(cwd, "deps", "tinycc")
+
+	gcSources := []string{
+		filepath.Join(gcDir, "heap.c"),
+		filepath.Join(gcDir, "mark.c"),
+		filepath.Join(gcDir, "sweep.c"),
+		filepath.Join(gcDir, "collect.c"),
+	}
+
+	args := []string{
+		"-B" + libPath,
+		"-I" + gcDir,
+		"-o", outputExecutablePath,
+		genFileName,
+	}
+	args = append(args, gcSources...)
 
 	// Bind the compilation phase to specific structural paths, avoiding stdin duplication
-	cmd := exec.Command(tccPath, "-B"+libPath, "-o", outputExecutablePath, genFileName, fgcSourcePath)
-
+	cmd := exec.Command(tccPath, args...)
 	cmd.Env = append(os.Environ(), "TCC_LIB_PATH="+libPath)
 
 	cmd.Stdout = os.Stdout
@@ -39,11 +56,11 @@ func Run(cCode string) error {
 
 	// Invoke the backend compiler binary descriptor directly
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start TCC process: %v", err)
+		return fmt.Errorf("failed to start TCC process: %w", err)
 	}
 
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("execution finished with error: %v", err)
+		return fmt.Errorf("execution finished with error: %w", err)
 	}
 
 	return nil

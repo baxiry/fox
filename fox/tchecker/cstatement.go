@@ -239,10 +239,9 @@ func (tc *TypeChecker) checkReturnStmt(stmt *aster.ReturnStmt) {
 	if valuesCount == 1 {
 		actualExpr := stmt.Results[0]
 		actualType := tc.inferType(actualExpr)
-		if actualType == nil || actualType.Name == aster.INVALID.String() {
+		if isInvalidType(actualType) {
 			return
 		}
-
 		// Handle error value return shortcut
 		if (actualType.Name == "error" || actualType.Name == "Error") && retSig.HasError {
 			tc.expandReturnWithZeros(stmt, expectedFields, actualExpr, true)
@@ -276,7 +275,7 @@ func (tc *TypeChecker) checkReturnStmt(stmt *aster.ReturnStmt) {
 	// 5. Explicit 1:1 type matching for each returned expression
 	for i, actualExpr := range stmt.Results {
 		actualType := tc.inferType(actualExpr)
-		if actualType == nil || actualType.Name == aster.INVALID.String() {
+		if isInvalidType(actualType) {
 			continue
 		}
 		expectedType := expectedFields[i].Type

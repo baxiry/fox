@@ -6,6 +6,16 @@ import (
 	"fox/symbols"
 )
 
+func isNilCompatible(target, actual *symbols.Type) bool {
+	if target == nil || actual == nil {
+		return false
+	}
+	if actual.Name == "nil" {
+		return target.PtrDepth > 0
+	}
+	return target.Name == actual.Name && target.PtrDepth == actual.PtrDepth
+}
+
 // cloneType creates a deep copy of a Type to avoid circular references and field mismatching.
 func (tc *TypeChecker) cloneType(t *symbols.Type) *symbols.Type {
 	if t == nil {
@@ -70,4 +80,8 @@ func mapFieldsToSymbols(asterFields []aster.Field) []symbols.StructField {
 func (tc *TypeChecker) appendErrorf(format string, line int, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	tc.Errors = append(tc.Errors, fmt.Sprintf("line %d: %s", line, msg))
+}
+
+func isInvalidType(t *symbols.Type) bool {
+	return t == nil || t.Name == "invalid" || t.Name == "INVALID" || t.Name == aster.INVALID.String()
 }

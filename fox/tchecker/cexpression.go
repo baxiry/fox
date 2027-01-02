@@ -122,6 +122,11 @@ func (tc *TypeChecker) checkExpr(expr aster.Expres) {
 		if tc.CurrentTable != nil {
 			sym, exists := tc.CurrentTable.Resolve(e.Name)
 			if !exists {
+				if tc.poisonedExprs[e] {
+					e.Type = newType(aster.INVALID.String(), 0, false)
+					return
+				}
+				tc.poisonedExprs[e] = true
 				tc.appendErrorf("undefined identifier: %s", e.Line, e.Name)
 				e.Type = newType(aster.INVALID.String(), 0, false)
 			} else if sym.Type != nil {
@@ -137,7 +142,7 @@ func (tc *TypeChecker) checkExpr(expr aster.Expres) {
 	case *aster.IndexExpr:
 		tc.checkExpr(e.Target)
 		targetType := tc.inferType(e.Target)
-		if targetType != nil && !targetType.IsArray {
+		if !isInvalidType(targetType) && !targetType.IsArray {
 			tc.appendErrorf("cannot index into non-array type", e.Line)
 		}
 
@@ -148,9 +153,7 @@ func (tc *TypeChecker) checkExpr(expr aster.Expres) {
 		leftType := tc.inferType(e.Left)
 		rightType := tc.inferType(e.Right)
 
-		if leftType != nil && rightType != nil &&
-			leftType.Name != aster.INVALID.String() && rightType.Name != aster.INVALID.String() {
-
+		if !isInvalidType(leftType) && !isInvalidType(rightType) {
 			switch e.Op {
 			case "==", "!=", "<", ">", "<=", ">=", "&&", "||":
 				// Comparison/Logical expressions always valid if operands are valid

@@ -19,6 +19,9 @@ func (tc *TypeChecker) checkStructLiteral(lit *aster.StructLiteral) *symbols.Typ
 	// 2. Map fields for easy lookup during validation
 	expectedFields := make(map[string]symbols.Type)
 	for _, f := range structSym.Fields {
+		if f.Type == nil {
+			continue
+		}
 		expectedFields[f.Name] = *f.Type
 	}
 
@@ -31,19 +34,19 @@ func (tc *TypeChecker) checkStructLiteral(lit *aster.StructLiteral) *symbols.Typ
 			continue
 		}
 
-		// Fix: Infer and propagate decoration down to the field values
+		// Infer and propagate decoration down to the field values
 		providedType := tc.inferType(providedField.Value)
 
-		if providedType != nil && fmt.Sprintf("%v", providedField.Value) != "<nil>" {
+		if providedType != nil && providedField.Value != nil {
 			// Complete the inner node decoration if it is an identifier expression
 			if ident, ok := providedField.Value.(*aster.IdentExpr); ok {
 				ident.Type = providedType
 			}
 
-			// Compare Names, PtrDepth, and IsArray property accurately
-			if providedType.Name != expectedType.Name ||
+			isNilForPtr := providedType.Name == "nil" && expectedType.PtrDepth > 0 && !expectedType.IsArray
+			if !isNilForPtr && (providedType.Name != expectedType.Name ||
 				providedType.PtrDepth != expectedType.PtrDepth ||
-				providedType.IsArray != expectedType.IsArray {
+				providedType.IsArray != expectedType.IsArray) {
 				tc.appendErrorf("type mismatch in %s.%s: expected %s (ptr %d), got %s (ptr %d)",
 					providedField.Line, structName, providedField.Name,
 					expectedType.Name, expectedType.PtrDepth,
@@ -180,6 +183,7 @@ func (tc *TypeChecker) checkGlobalVarsAndStructs(ast *aster.AST) {
 		}
 	}
 }
+
 func (tc *TypeChecker) checkMultiAssignment(left []aster.Expres, right []aster.Expres, isDefine bool, line int) {
 
 	var expandedRightTypes []*symbols.Type
@@ -463,10 +467,12 @@ func (tc *TypeChecker) checkDeclar(decl *aster.Declar) {
 		}
 
 		// Ensure we don't declare a variable with 'void' or 'INVALID'
-		if targetType == nil || targetType.Name == "void" || targetType.Name == aster.INVALID.String() {
-			if targetType != nil && targetType.Name == "void" {
-				tc.appendErrorf("cannot assign void value to variable %s", decl.Line, varName)
-			}
+		if isInvalidType(targetType) {
+			ident.Type = &symbols.Type{Name: aster.INVALID.String()}
+			continue
+		}
+		if targetType.Name == "void" {
+			tc.appendErrorf("cannot assign void value to variable %s", decl.Line, varName)
 			ident.Type = &symbols.Type{Name: aster.INVALID.String()}
 			continue
 		}
@@ -542,9 +548,7 @@ func (tc *TypeChecker) checkAssign(stmt *aster.Assign) {
 		targetRhsType := rhsTypes[i]
 
 		// Skip type compatibility checks if either side failed type inference
-		if lhsType == nil || targetRhsType == nil ||
-			lhsType.Name == "INVALID" ||
-			targetRhsType.Name == "INVALID" {
+		if isInvalidType(lhsType) || isInvalidType(targetRhsType) {
 			continue
 		}
 

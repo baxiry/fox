@@ -7,24 +7,23 @@ import (
 	"strings"
 )
 
-// أضف هذه الدوال المساعدة في ملف cgen
-func fgcClassForSize(userBytes int) int {
-	totalNeeded := userBytes + 8 // 8 bytes for FoxHeader
+// Calculating the approximate size category without including an embedded header within the object
+func foxgcClassForSize(userBytes int) int {
 	classSizes := []int{32, 64, 128, 256, 512, 1024, 2048, 4096}
 	for idx, sz := range classSizes {
-		if totalNeeded <= sz {
+		if userBytes <= sz {
 			return idx
 		}
 	}
-	return -1 // يحتاج fgc_alloc_large
+	return -1 // A path needs significant customization later
 }
 
-// فحص هل يحتوي النوع (أو أي من حقوله المتداخلة) على مؤشر ليقوم foxGC بتتبعه
+// Check whether the type (or any of its nested fields) contains a pointer for foxGC to track
 func typeHasPointers(t *symbols.Type) uint8 {
 	if t == nil {
 		return 0
 	}
-	if t.PtrDepth > 0 {
+	if t.PtrDepth > 0 || t.Name == "string" {
 		return 1
 	}
 	for _, f := range t.Fields {
@@ -42,7 +41,7 @@ func (cg *Codegen) structHasPointers(sName string) int {
 	}
 
 	for _, field := range structSym.Fields {
-		if field.Type.PtrDepth > 0 || field.Type.Name == "string" {
+		if field.Type != nil && (field.Type.PtrDepth > 0 || field.Type.Name == "string") {
 			return 1
 		}
 	}
@@ -50,22 +49,52 @@ func (cg *Codegen) structHasPointers(sName string) int {
 	return 0
 }
 
+func (cg *Codegen) structPayloadSize(sName string) int {
+	structSym, exists := cg.symbolTable.Resolve(sName)
+	if !exists || structSym == nil {
+		return 0
+	}
+
+	totalSize := 0
+	for _, field := range structSym.Fields {
+		fieldSize := 8
+		if field.Type != nil {
+			switch {
+			case field.Type.PtrDepth > 0 || field.Type.Name == "string":
+				fieldSize = 8
+			case field.Type.Name == "int":
+				fieldSize = 4
+			case field.Type.Name == "bool":
+				fieldSize = 1
+			}
+			if field.Type.IsArray && field.Type.Size > 0 {
+				fieldSize *= field.Type.Size
+			}
+		}
+		totalSize += fieldSize
+	}
+
+	if totalSize%8 != 0 {
+		totalSize = ((totalSize / 8) + 1) * 8
+	}
+	return totalSize
+}
+
+// Generate a temporary structure configuration on the heap via the foxgc interface
+// (linked to heap_alloc when allocation is enabled)
 func (cg *Codegen) genHeapStructAlloc(t *symbols.Type, fields []aster.FieldInit) {
 	cg.tmpCounter++
 	tmpVar := fmt.Sprintf("_fox_tmp_%d", cg.tmpCounter)
-
-	classIdx := fgcClassForSize(t.Size)
-	hasPtrs := typeHasPointers(t)
-	typeTag := 1 // يمكن ربطه برقم النوع لاحقاً
+	sizeBytes := t.Size
+	if sizeBytes == 0 {
+		sizeBytes = cg.structPayloadSize(t.Name)
+	}
+	_ = foxgcClassForSize(sizeBytes)
+	_ = typeHasPointers(t)
 
 	cg.sourceStream.WriteString("({ ")
-	if classIdx >= 0 {
-		fmt.Fprintf(&cg.sourceStream, "%s* %s = (%s*)fgc_alloc(%d, %d, %d); ",
-			t.Name, tmpVar, t.Name, classIdx, typeTag, hasPtrs)
-	} else {
-		fmt.Fprintf(&cg.sourceStream, "%s* %s = (%s*)fgc_alloc_large(sizeof(%s), %d, %d); ",
-			t.Name, tmpVar, t.Name, t.Name, typeTag, hasPtrs)
-	}
+	fmt.Fprintf(&cg.sourceStream, "%s* %s = (%s*)calloc(1, sizeof(%s)); ",
+		t.Name, tmpVar, t.Name, t.Name)
 
 	if len(fields) > 0 {
 		fmt.Fprintf(&cg.sourceStream, "*%s = (%s){", tmpVar, t.Name)
@@ -83,46 +112,12 @@ func (cg *Codegen) genHeapStructAlloc(t *symbols.Type, fields []aster.FieldInit)
 }
 
 func (cg *Codegen) calculateClassIndex(sName string) int {
-	structSym, exists := cg.symbolTable.Resolve(sName)
-	if !exists || structSym == nil {
-		return 0
+	totalSize := cg.structPayloadSize(sName)
+	classIdx := foxgcClassForSize(totalSize)
+	if classIdx < 0 {
+		return 8
 	}
-
-	totalSize := 0
-	for _, field := range structSym.Fields {
-		fieldSize := 0
-
-		if field.Type.PtrDepth > 0 || field.Type.Name == "string" {
-			fieldSize = 8
-		} else if field.Type.Name == "int" {
-			fieldSize = 4
-		} else if field.Type.Name == "bool" {
-			fieldSize = 1
-		} else {
-			fieldSize = 8
-		}
-
-		if field.Type.IsArray && field.Type.Size > 0 {
-			fieldSize = fieldSize * field.Type.Size
-		}
-
-		totalSize += fieldSize
-	}
-
-	if totalSize%8 != 0 {
-		totalSize = ((totalSize / 8) + 1) * 8
-	}
-
-	totalNeeded := totalSize + 8
-
-	configurations := []int{32, 64, 128, 256, 512, 1024, 2048, 4096}
-	for idx, maxCapacity := range configurations {
-		if totalNeeded <= maxCapacity {
-			return idx
-		}
-	}
-
-	return 8
+	return classIdx
 }
 
 func (cg *Codegen) mapType(foxType *symbols.Type) string {

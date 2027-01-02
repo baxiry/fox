@@ -53,7 +53,11 @@ func (cg *Codegen) Generate() string {
 	cg.sourceStream.WriteString("#include <stdint.h>\n")
 	cg.sourceStream.WriteString("#include <stdbool.h>\n")
 	cg.sourceStream.WriteString("#include <stdlib.h>\n")
-	cg.sourceStream.WriteString("#include \"../foxgc/fgc.h\"\n\n")
+	cg.sourceStream.WriteString("#include \"types.h\"\n")
+	cg.sourceStream.WriteString("#include \"heap.h\"\n")
+	cg.sourceStream.WriteString("#include \"mark.h\"\n")
+	cg.sourceStream.WriteString("#include \"sweep.h\"\n")
+	cg.sourceStream.WriteString("#include \"collect.h\"\n\n")
 
 	cg.sourceStream.WriteString("// Forward Declarations\n")
 	for _, decl := range cg.unit.Decls {
@@ -224,12 +228,14 @@ func (cg *Codegen) genFunction(f *aster.Func) {
 	cg.indent++
 
 	// 2. Initialize Stack / GC at the start of main
-	if f.FuncName == "main" {
-		cg.writeIndent()
-		fmt.Fprintf(&cg.sourceStream, "int32_t stack_top_anchor;\n")
-		cg.writeIndent()
-		fmt.Fprintf(&cg.sourceStream, "fgc_init(&stack_top_anchor);\n")
-	}
+	/*
+		if f.FuncName == "main" {
+			cg.writeIndent()
+			fmt.Fprintf(&cg.sourceStream, "int32_t stack_top_anchor;\n")
+			cg.writeIndent()
+			fmt.Fprintf(&cg.sourceStream, "fgc_init(&stack_top_anchor);\n")
+		}
+	*/
 
 	// 3. Declare native return variables at the first line of the function body
 	if f.Return != nil && len(f.Return.Fields) > 0 {
@@ -322,17 +328,17 @@ func (cg *Codegen) genHeapStructLiteral(lit *aster.StructLiteral, targetVarName 
 		isEnumVariant = true
 	}
 
-	classIdx := cg.calculateClassIndex(structName)
-	hasPointers := cg.structHasPointers(structName)
-	typeTag := 1
+	//classIdx := cg.calculateClassIndex(structName)
+	//hasPointers := cg.structHasPointers(structName)
+	//typeTag := 1
 	tmpVar := "_fgc_obj"
 
 	cg.sourceStream.WriteString("({\n")
 	cg.indent++
 
 	cg.writeIndent()
-	fmt.Fprintf(&cg.sourceStream, "%s* %s = (%s*)((char*)fgc_alloc(%d, %d, %d) + 8);\n",
-		structName, tmpVar, structName, classIdx, typeTag, hasPointers)
+	fmt.Fprintf(&cg.sourceStream, "%s* _fgc_obj = (%s*)calloc(1, sizeof(%s));\n",
+		structName, structName, structName)
 
 	if isEnumVariant {
 		generatedTagValue := 0

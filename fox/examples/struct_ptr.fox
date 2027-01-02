@@ -1,0 +1,11 @@
+struct Node {
+    val int
+    next *Node
+}
+
+fn main() {
+    n := &Node{val: 1, next: nil}
+    if n != nil {
+        printf("val=%d\n", n.val)
+    }
+}

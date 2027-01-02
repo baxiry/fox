@@ -1,0 +1,28 @@
+fn check_branches(ok bool) {
+	if !ok {
+		printf("branch 1: not ok\n")
+	}
+
+	if ok {
+		printf("branch 2: ok\n")
+	}
+
+	if !ok {
+		printf("branch 3: not ok\n")
+	} else {
+		printf("branch 3: else\n")
+	}
+
+	if !ok {
+		printf("branch 4: not ok\n")
+	} else if ok {
+		printf("branch 4: else-if ok\n")
+	} else {
+		printf("branch 4: else\n")
+	}
+}
+
+fn main() {
+	check_branches(false)
+	check_branches(true)
+}

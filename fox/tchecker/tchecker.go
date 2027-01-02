@@ -27,8 +27,13 @@ type TypeChecker struct {
 	CurrentTable    *symbols.SymbolTable
 	CurrFn          *symbols.Symbol
 	CurrentRetTypes *symbols.ReturnSig
-	Errors          []string
-	CurrentLine     int
+
+	// TODO(multi-file/packages): scope or reset poisonedExprs per file/unit (or key by
+	// file+line+ident) once multi-file packages are supported so cross-file checks don't
+	// suppress or duplicate diagnostics unexpectedly.
+	poisonedExprs map[aster.Expres]bool
+	Errors        []string
+	CurrentLine   int
 }
 
 // NewTypeChecker
@@ -36,9 +41,10 @@ func NewTypeChecker() *TypeChecker {
 
 	global := symbols.NewSymbolTable(nil)
 	tc := &TypeChecker{
-		GlobalTable:  global,
-		CurrentTable: global,
-		Errors:       make([]string, 0),
+		GlobalTable:   global,
+		CurrentTable:  global,
+		Errors:        make([]string, 0),
+		poisonedExprs: make(map[aster.Expres]bool),
 	}
 
 	tc.injectBuiltIns()
@@ -98,7 +104,10 @@ func (tc *TypeChecker) inferType(expr aster.Expres) *symbols.Type {
 			e.Type = &symbols.Type{Name: "nil", PtrDepth: 1, IsArray: false}
 			return e.Type
 		}
-
+		if tc.poisonedExprs[e] {
+			return &symbols.Type{Name: aster.INVALID.String(), PtrDepth: 0}
+		}
+		tc.poisonedExprs[e] = true
 		sym, exists := tc.CurrentTable.Resolve(e.Name)
 		if exists && sym.Type != nil {
 			e.Type = &symbols.Type{
@@ -255,7 +264,8 @@ func (tc *TypeChecker) registerFunctions(ast *aster.AST) {
 
 func (tc *TypeChecker) checkFieldAccess(expr *aster.FieldAccessExpr) *symbols.Type {
 	objType := tc.inferType(expr.Object)
-	if objType == nil || objType.Name == "invalid" || objType.Name == "INVALID" {
+
+	if isInvalidType(objType) {
 		return &symbols.Type{Name: "invalid", PtrDepth: 0, IsArray: false}
 	}
 
@@ -328,7 +338,7 @@ func (tc *TypeChecker) checkFieldAccess(expr *aster.FieldAccessExpr) *symbols.Ty
 
 // دالة مساعدة لفحص تطابق الأنواع
 func (tc *TypeChecker) checkTypeMatch(expected, actual *symbols.Type, line int) {
-	if expected == nil || actual == nil {
+	if isInvalidType(expected) || isInvalidType(actual) {
 		return
 	}
 	if !expected.IsSameAs(actual) {
@@ -337,8 +347,13 @@ func (tc *TypeChecker) checkTypeMatch(expected, actual *symbols.Type, line int) 
 	}
 }
 
-// دالة التوسيع التلقائي لملء بقية القائمة بالقيم الصفرية (ZeroValueExpr)
-func (tc *TypeChecker) expandReturnWithZeros(stmt *aster.ReturnStmt, fields []symbols.ReturnField, expr aster.Expres, isErrReturn bool) {
+// Auto-expansion function to fill the remainder of the list with zero values (ZeroValueExpr)
+func (tc *TypeChecker) expandReturnWithZeros(
+	stmt *aster.ReturnStmt,
+	fields []symbols.ReturnField,
+	expr aster.Expres,
+	isErrReturn bool,
+) {
 	newValues := make([]aster.Expres, len(fields))
 
 	for i, field := range fields {
@@ -389,11 +404,12 @@ func (tc *TypeChecker) inferReturnTypes(expr aster.Expres) []*symbols.Type {
 
 	// Fallback for single-value expressions, void calls, or undefined identifiers
 	t := tc.inferType(expr)
-	if t == nil {
+	if isInvalidType(t) {
 		return []*symbols.Type{{Name: aster.INVALID.String()}}
 	}
 	return []*symbols.Type{t}
 }
+
 func (tc *TypeChecker) Check(a *aster.AST) {
 	tc.checkGlobalVarsAndStructs(a)
 	tc.registerFunctions(a)
